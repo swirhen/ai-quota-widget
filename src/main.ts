@@ -1,6 +1,7 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import type { ProviderSnapshot, WidgetSettings } from "./types";
+import { listen } from "@tauri-apps/api/event";
+import type { EnabledProviders, ProviderSnapshot, WidgetSettings } from "./types";
 
 const WIDGET_WIDTH = 296;
 const DEFAULT_INTERVAL_SEC = 300;
@@ -17,11 +18,21 @@ const opacityRangeEl = document.getElementById("opacity-range") as HTMLInputElem
 const opacityValueEl = document.getElementById("opacity-value") as HTMLElement;
 const refreshBtn = document.getElementById("btn-refresh") as HTMLButtonElement;
 const hideBtn = document.getElementById("btn-hide") as HTMLButtonElement;
+const toggleClaude = document.getElementById("toggle-claude") as HTMLInputElement;
+const toggleAntigravity = document.getElementById("toggle-antigravity") as HTMLInputElement;
+const toggleGeminiWeb = document.getElementById("toggle-gemini-web") as HTMLInputElement;
+const toggleCodex = document.getElementById("toggle-codex") as HTMLInputElement;
 
 let snapshots: ProviderSnapshot[] = [];
 let expandedProviders = new Set<string>();
 let alwaysOnTop = true;
 let widgetOpacity = DEFAULT_OPACITY;
+let enabledProviders: EnabledProviders = {
+  claude: true,
+  antigravity: true,
+  geminiWeb: true,
+  codex: false,
+};
 let isFetching = false;
 let lastFetchedMs = 0;
 
@@ -82,6 +93,15 @@ function render(): void {
   providersEl.innerHTML = "";
   updateGlobalDot();
 
+  if (snapshots.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "loading";
+    empty.textContent = "表示するサービスを設定（歯車）から選んでください";
+    providersEl.appendChild(empty);
+    void syncWindowHeight();
+    return;
+  }
+
   for (const snap of snapshots) {
     const card = document.createElement("article");
     card.className = `provider-card provider-${snap.id}`;
@@ -89,6 +109,10 @@ function render(): void {
     const head = document.createElement("div");
     head.className = "provider-head";
     head.addEventListener("click", () => {
+      if (snap.id === "gemini_web" && snap.status !== "ok") {
+        void invoke("open_gemini_login");
+        return;
+      }
       if (expandedProviders.has(snap.id)) {
         expandedProviders.delete(snap.id);
       } else {
@@ -200,8 +224,14 @@ function render(): void {
       card.appendChild(metricsEl);
     } else {
       const msg = document.createElement("p");
-      msg.className = `provider-msg ${snap.status === "error" ? "error" : ""}`;
+      const isGeminiLogin = snap.id === "gemini_web";
+      msg.className = `provider-msg ${snap.status === "error" ? "error" : ""} ${isGeminiLogin ? "clickable" : ""}`;
       msg.textContent = snap.error ?? "データなし";
+      if (isGeminiLogin) {
+        msg.addEventListener("click", () => {
+          void invoke("open_gemini_login");
+        });
+      }
       card.appendChild(msg);
     }
 
@@ -237,6 +267,13 @@ async function refreshQuotas(): Promise<void> {
   }
 }
 
+function syncToggleCheckboxes(): void {
+  toggleClaude.checked = enabledProviders.claude;
+  toggleAntigravity.checked = enabledProviders.antigravity;
+  toggleGeminiWeb.checked = enabledProviders.geminiWeb;
+  toggleCodex.checked = enabledProviders.codex;
+}
+
 async function init(): Promise<void> {
   let intervalSec = DEFAULT_INTERVAL_SEC;
   try {
@@ -244,10 +281,33 @@ async function init(): Promise<void> {
     alwaysOnTop = settings.alwaysOnTop;
     intervalSec = Math.max(60, settings.refreshIntervalSec || DEFAULT_INTERVAL_SEC);
     applyOpacity(settings.opacity ?? DEFAULT_OPACITY);
+    if (settings.enabledProviders) {
+      enabledProviders = { ...enabledProviders, ...settings.enabledProviders };
+    }
   } catch {
     applyOpacity(DEFAULT_OPACITY);
   }
   updatePinUi();
+  syncToggleCheckboxes();
+
+  const onProviderToggle = async () => {
+    enabledProviders = {
+      claude: toggleClaude.checked,
+      antigravity: toggleAntigravity.checked,
+      geminiWeb: toggleGeminiWeb.checked,
+      codex: toggleCodex.checked,
+    };
+    try {
+      await invoke("set_enabled_providers", { enabled: enabledProviders });
+    } catch {
+      // ignore
+    }
+    void refreshQuotas();
+  };
+  toggleClaude.addEventListener("change", onProviderToggle);
+  toggleAntigravity.addEventListener("change", onProviderToggle);
+  toggleGeminiWeb.addEventListener("change", onProviderToggle);
+  toggleCodex.addEventListener("change", onProviderToggle);
 
   pinBtn.addEventListener("click", async () => {
     alwaysOnTop = !alwaysOnTop;
@@ -293,6 +353,22 @@ async function init(): Promise<void> {
       void refreshQuotas();
     }
   });
+
+  try {
+    await listen<ProviderSnapshot>("gemini-updated", (event) => {
+      if (!enabledProviders.geminiWeb) return;
+      const idx = snapshots.findIndex((s) => s.id === "gemini_web");
+      if (idx >= 0) {
+        snapshots[idx] = event.payload;
+      } else {
+        snapshots.push(event.payload);
+      }
+      lastFetchedMs = Date.now();
+      render();
+    });
+  } catch {
+    // ブラウザ単体プレビュー時などは無視
+  }
 
   await refreshQuotas();
 

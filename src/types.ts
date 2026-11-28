@@ -18,10 +18,18 @@ export interface ProviderSnapshot {
   updatedAt: string;
 }
 
+export interface EnabledProviders {
+  claude: boolean;
+  antigravity: boolean;
+  geminiWeb: boolean;
+  codex: boolean;
+}
+
 export interface WidgetSettings {
   x: number | null;
   y: number | null;
   alwaysOnTop: boolean;
   refreshIntervalSec: number;
   opacity: number;
+  enabledProviders?: EnabledProviders;
 }

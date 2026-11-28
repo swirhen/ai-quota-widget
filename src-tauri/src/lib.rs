@@ -2,19 +2,60 @@ mod models;
 mod providers;
 mod state;
 
-use models::{ProviderSnapshot, WidgetSettings};
+use models::{EnabledProviders, ProviderSnapshot, WidgetSettings};
 use reqwest::Client;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
+
+const GEMINI_USAGE_URL: &str = "https://gemini.google.com/usage";
+const GEMINI_WINDOW_LABEL: &str = "gemini-web";
+const GEMINI_TITLE_PREFIX: &str = "__AIQUOTA_GEMINI__:";
+const GEMINI_LOGIN_TITLE: &str = "__AIQUOTA_GEMINI_LOGIN__";
+
+const GEMINI_EXTRACT_SCRIPT: &str = r#"
+(function () {
+  if (window.__aiQuotaGeminiHooked) return;
+  window.__aiQuotaGeminiHooked = true;
+  let sent = false;
+  const scan = () => {
+    try {
+      if (sent) return;
+      if (location.hostname === "accounts.google.com") {
+        sent = true;
+        document.title = "__AIQUOTA_GEMINI_LOGIN__";
+        return;
+      }
+      if (location.hostname !== "gemini.google.com" || !location.pathname.startsWith("/usage")) {
+        return;
+      }
+      const text = (document.body && document.body.innerText) || "";
+      const hasSection =
+        text.includes("現在の使用量") ||
+        text.includes("1 週間の上限") ||
+        text.includes("1週間の上限") ||
+        text.includes("Current usage") ||
+        text.includes("Weekly limit");
+      if (hasSection && text.includes("%")) {
+        sent = true;
+        document.title = "__AIQUOTA_GEMINI__:" + text;
+      }
+    } catch (_) {}
+  };
+  window.setInterval(scan, 800);
+  window.addEventListener("load", scan);
+})();
+"#;
 
 struct AppState {
     client: Client,
     settings: Mutex<WidgetSettings>,
+    gemini_web_cache: Mutex<ProviderSnapshot>,
 }
 
 /// ウィンドウ座標を作業領域（タスクバーを除いた範囲）内に収める
@@ -58,6 +99,54 @@ fn clamp_window_to_work_area(window: &WebviewWindow) -> Option<(i32, i32)> {
     Some((cx, cy))
 }
 
+/// 起動時に保存済み位置から初期 Y 座標を算出する。
+/// 画面下半分で保存された `bottom` がある場合は、現在のウィンドウ高さから逆算して下端を一致させる。
+pub fn restore_initial_y(saved_y: Option<i32>, saved_bottom: Option<i32>, cur_h: i32) -> Option<i32> {
+    if let Some(bottom) = saved_bottom {
+        Some(bottom - cur_h)
+    } else {
+        saved_y
+    }
+}
+
+fn compute_saved_bottom(window: &WebviewWindow, y: i32) -> Option<i32> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let area = monitor.work_area();
+    let size = window.outer_size().ok()?;
+    let h = size.height as i32;
+    let win_center_y = y + h / 2;
+    let area_center_y = area.position.y + (area.size.height as i32) / 2;
+    if win_center_y >= area_center_y {
+        Some(y + h)
+    } else {
+        None
+    }
+}
+
+/// リサイズ時の新しい Y 座標を計算する。
+/// ウィンドウが作業領域の下半分にある場合は下端を固定し、上半分にある場合は上端を固定する。
+pub fn anchored_resize_y(
+    cur_y: i32,
+    old_h: i32,
+    new_h: i32,
+    area_y: i32,
+    area_h: i32,
+) -> i32 {
+    let win_center_y = cur_y + old_h / 2;
+    let area_center_y = area_y + area_h / 2;
+    let raw_y = if win_center_y >= area_center_y {
+        cur_y + (old_h - new_h)
+    } else {
+        cur_y
+    };
+    let max_y = (area_y + area_h - new_h).max(area_y);
+    raw_y.clamp(area_y, max_y)
+}
+
 #[cfg(windows)]
 fn allow_foreground_for_running_instance() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
@@ -69,9 +158,115 @@ fn allow_foreground_for_running_instance() {
 #[cfg(not(windows))]
 fn allow_foreground_for_running_instance() {}
 
+fn spawn_gemini_webview(app: &AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window(GEMINI_WINDOW_LABEL) {
+        if visible {
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            return Ok(());
+        } else {
+            // すでに取得中なら二重起動しない
+            return Ok(());
+        }
+    }
+
+    let url = tauri::Url::parse(GEMINI_USAGE_URL)
+        .map_err(|e| format!("Gemini URL パース失敗: {e}"))?;
+
+    let app_handle = app.clone();
+    let builder = WebviewWindowBuilder::new(app, GEMINI_WINDOW_LABEL, WebviewUrl::External(url))
+        .title("Gemini ログイン")
+        .inner_size(960.0, 720.0)
+        .visible(visible)
+        .skip_taskbar(!visible)
+        .initialization_script(GEMINI_EXTRACT_SCRIPT)
+        .on_document_title_changed(move |win, title| {
+            if let Some(body) = title.strip_prefix(GEMINI_TITLE_PREFIX) {
+                if let Some(snap) = providers::gemini_web::parse_gemini_web_text(body) {
+                    if let Some(st) = app_handle.try_state::<AppState>() {
+                        if let Ok(mut cache) = st.gemini_web_cache.lock() {
+                            *cache = snap.clone();
+                        }
+                        if let Ok(mut guard) = st.settings.lock() {
+                            if !guard.gemini_web_enabled {
+                                guard.gemini_web_enabled = true;
+                                let _ = state::save_settings(&guard);
+                            }
+                        }
+                    }
+                    let _ = app_handle.emit("gemini-updated", &snap);
+                    let _ = win.close();
+                }
+            } else if title == GEMINI_LOGIN_TITLE && !visible {
+                let snap = providers::gemini_web::session_expired_snapshot();
+                if let Some(st) = app_handle.try_state::<AppState>() {
+                    if let Ok(mut cache) = st.gemini_web_cache.lock() {
+                        *cache = snap.clone();
+                    }
+                }
+                let _ = app_handle.emit("gemini-updated", &snap);
+                let _ = win.close();
+            }
+        });
+
+    builder
+        .build()
+        .map_err(|e| format!("Gemini ウィンドウ起動失敗: {e}"))?;
+
+    // バックグラウンド取得時はタイムアウトで必ず閉じる
+    if !visible {
+        let app_timeout = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(25)).await;
+            if let Some(w) = app_timeout.get_webview_window(GEMINI_WINDOW_LABEL) {
+                let _ = w.close();
+            }
+        });
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
-async fn fetch_quotas(app_state: State<'_, AppState>) -> Result<Vec<ProviderSnapshot>, String> {
-    Ok(providers::fetch_all(&app_state.client).await)
+async fn fetch_quotas(
+    app: AppHandle,
+    app_state: State<'_, AppState>,
+) -> Result<Vec<ProviderSnapshot>, String> {
+    let (gemini_logged_in, enabled) = app_state
+        .settings
+        .lock()
+        .map(|s| (s.gemini_web_enabled, s.enabled_providers.clone()))
+        .unwrap_or_else(|_| (false, EnabledProviders::default()));
+
+    if enabled.gemini_web && gemini_logged_in {
+        let _ = spawn_gemini_webview(&app, false);
+    }
+
+    let gemini_snap = app_state
+        .gemini_web_cache
+        .lock()
+        .map(|c| c.clone())
+        .unwrap_or_else(|_| providers::gemini_web::unconfigured_snapshot());
+
+    Ok(providers::fetch_all(&app_state.client, &enabled, gemini_snap).await)
+}
+
+#[tauri::command]
+fn set_enabled_providers(
+    app_state: State<'_, AppState>,
+    enabled: EnabledProviders,
+) -> Result<(), String> {
+    let mut guard = app_state
+        .settings
+        .lock()
+        .map_err(|_| "設定ロック取得失敗".to_string())?;
+    guard.enabled_providers = enabled;
+    state::save_settings(&guard)
+}
+
+#[tauri::command]
+async fn open_gemini_login(app: AppHandle) -> Result<(), String> {
+    spawn_gemini_webview(&app, true)
 }
 
 #[tauri::command]
@@ -119,26 +314,6 @@ fn hide_to_tray(app: AppHandle) -> Result<(), String> {
         window.hide().map_err(|e| format!("非表示失敗: {e}"))?;
     }
     Ok(())
-}
-
-/// リサイズ時の新しい Y 座標を計算する。
-/// ウィンドウが作業領域の下半分にある場合は下端を固定し、上半分にある場合は上端を固定する。
-pub fn anchored_resize_y(
-    cur_y: i32,
-    old_h: i32,
-    new_h: i32,
-    area_y: i32,
-    area_h: i32,
-) -> i32 {
-    let win_center_y = cur_y + old_h / 2;
-    let area_center_y = area_y + area_h / 2;
-    let raw_y = if win_center_y >= area_center_y {
-        cur_y + (old_h - new_h)
-    } else {
-        cur_y
-    };
-    let max_y = (area_y + area_h - new_h).max(area_y);
-    raw_y.clamp(area_y, max_y)
 }
 
 #[tauri::command]
@@ -222,6 +397,11 @@ pub fn run() {
         .build()
         .expect("HTTPクライアント初期化失敗");
     let initial_settings = state::load_settings();
+    let initial_gemini_cache = if initial_settings.gemini_web_enabled {
+        providers::gemini_web::loading_snapshot()
+    } else {
+        providers::gemini_web::unconfigured_snapshot()
+    };
 
     tauri::Builder::default()
         // 実行ファイルが再度開かれたら、既存のウィジェットを再表示して前面へ出す
@@ -231,12 +411,15 @@ pub fn run() {
         .manage(AppState {
             client,
             settings: Mutex::new(initial_settings.clone()),
+            gemini_web_cache: Mutex::new(initial_gemini_cache),
         })
         .invoke_handler(tauri::generate_handler![
             fetch_quotas,
+            open_gemini_login,
             get_settings,
             set_always_on_top,
             set_opacity,
+            set_enabled_providers,
             hide_to_tray,
             resize_and_clamp,
             clamp_window,
@@ -244,7 +427,13 @@ pub fn run() {
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_always_on_top(initial_settings.always_on_top);
-                if let (Some(x), Some(y)) = (initial_settings.x, initial_settings.y) {
+                let cur_h = window.outer_size().map(|s| s.height as i32).unwrap_or(0);
+                let target_y = restore_initial_y(
+                    initial_settings.y,
+                    initial_settings.bottom,
+                    cur_h,
+                );
+                if let (Some(x), Some(y)) = (initial_settings.x, target_y) {
                     let _ = window.set_position(PhysicalPosition::new(x, y));
                 }
                 let _ = clamp_window_to_work_area(&window);
@@ -261,11 +450,16 @@ pub fn run() {
                         if let Some(w) = app_handle.get_webview_window("main") {
                             let (final_x, final_y) =
                                 clamp_window_to_work_area(&w).unwrap_or((pos.x, pos.y));
+                            let bottom = compute_saved_bottom(&w, final_y);
                             if let Some(st) = app_handle.try_state::<AppState>() {
                                 if let Ok(mut guard) = st.settings.lock() {
-                                    if guard.x != Some(final_x) || guard.y != Some(final_y) {
+                                    if guard.x != Some(final_x)
+                                        || guard.y != Some(final_y)
+                                        || guard.bottom != bottom
+                                    {
                                         guard.x = Some(final_x);
                                         guard.y = Some(final_y);
+                                        guard.bottom = bottom;
                                         let _ = state::save_settings(&guard);
                                     }
                                 }
@@ -344,21 +538,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restores_bottom_anchored_position_across_startup_resize() {
+        // 3440x1440 (175% DPI, 作業領域下端 1368) に高さ 595 で配置して終了 → bottom=1368 を記憶
+        // 次回起動時は初期高さ 455 で y=913 に配置され、データ読込後のリサイズ (455 -> 595) で y=773 (bottom=1368) に戻る
+        let start_y = restore_initial_y(Some(773), Some(1368), 455).unwrap();
+        assert_eq!(start_y, 913);
+        let after_resize_y = anchored_resize_y(start_y, 455, 595, 0, 1368);
+        assert_eq!(after_resize_y, 773);
+        assert_eq!(after_resize_y + 595, 1368);
+    }
+
+    #[test]
     fn anchors_bottom_when_resizing_in_lower_half_of_screen() {
-        // 画面下端（タスクバー上 y=772, h=260, bottom=1032）に配置
-        // スライダー展開で h=300 (+40) → y=732（下端 1032 を維持）
         let expanded_y = anchored_resize_y(772, 260, 300, 0, 1032);
         assert_eq!(expanded_y, 732);
-        // スライダー格納で h=260 (-40) → y=772（元の位置にピッタリ戻る）
         let collapsed_y = anchored_resize_y(expanded_y, 300, 260, 0, 1032);
         assert_eq!(collapsed_y, 772);
-        // 画面上端（y=20, h=260）では上端固定のまま
         assert_eq!(anchored_resize_y(20, 260, 300, 0, 1032), 20);
     }
 
     #[test]
     fn clamps_window_inside_work_area_above_taskbar() {
-        // 1920x1080 画面、タスクバー高さ 48px → 作業領域 1920x1032
         assert_eq!(clamp_to_rect(-20, -10, 296, 260, 0, 0, 1920, 1032), (0, 0));
         assert_eq!(
             clamp_to_rect(1800, 900, 296, 260, 0, 0, 1920, 1032),
