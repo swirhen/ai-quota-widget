@@ -1,0 +1,360 @@
+:root {
+  --bg: rgba(15, 23, 42, 0.94);
+  --surface: rgba(30, 41, 59, 0.82);
+  --border: rgba(148, 163, 184, 0.24);
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent: #38bdf8;
+  --ok: #38bdf8;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --track: rgba(255, 255, 255, 0.88);
+  --claude-bar: linear-gradient(90deg, #d97757, #ea8c6a);
+  --claude-text: #ea8c6a;
+  --antigravity-bar: linear-gradient(90deg, #4285f4, #38bdf8);
+  --antigravity-text: #60a5fa;
+  --radius: 12px;
+  --widget-opacity: 0.78;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background: transparent;
+  color: var(--text);
+  font-family: "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: none;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.widget {
+  width: 296px;
+  padding: 10px 12px 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(14px);
+  opacity: var(--widget-opacity);
+  transition: opacity 150ms ease;
+}
+
+/* マウスオーバーで完全に不透明（透明度 0%）にする */
+.widget:hover {
+  opacity: 1;
+}
+
+/* スライダー操作中だけは設定中の透明度をリアルタイム確認できるようにする */
+.widget.previewing-opacity {
+  opacity: var(--widget-opacity);
+}
+
+.widget-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  cursor: grab;
+}
+
+.widget-header:active {
+  cursor: grabbing;
+}
+
+.title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.status-dot.ok {
+  background: #34d399;
+}
+
+.status-dot.warn {
+  background: var(--warn);
+}
+
+.status-dot.error {
+  background: var(--danger);
+}
+
+.title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.icon-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text);
+}
+
+.icon-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.icon-btn.active {
+  color: var(--accent);
+}
+
+.icon-btn.spinning svg {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.settings-panel {
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.setting-label {
+  flex-shrink: 0;
+}
+
+.opacity-range {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.setting-value {
+  min-width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.providers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loading {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.provider-card {
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+}
+
+.provider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+.provider-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.provider-brand-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.provider-claude .provider-brand-dot {
+  background: #d97757;
+}
+
+.provider-antigravity .provider-brand-dot {
+  background: #4285f4;
+}
+
+.provider-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.provider-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.provider-badge {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.metric-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-label {
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metric-values {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.metric-reset {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.metric-pct {
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 34px;
+  text-align: right;
+  color: var(--ok);
+}
+
+.provider-claude .metric-pct {
+  color: var(--claude-text);
+}
+
+.provider-antigravity .metric-pct {
+  color: var(--antigravity-text);
+}
+
+.bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ok);
+  transition: width 220ms ease;
+}
+
+.provider-claude .bar-fill {
+  background: var(--claude-bar);
+}
+
+.provider-antigravity .bar-fill {
+  background: var(--antigravity-bar);
+}
+
+.metric-detail {
+  font-size: 10px;
+  color: var(--text-muted);
+  padding-top: 1px;
+}
+
+.provider-msg {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.provider-msg.error {
+  color: #fca5a5;
+}
+
+.widget-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 7px;
+  cursor: grab;
+}
+
+.updated-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}

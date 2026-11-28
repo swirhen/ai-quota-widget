@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Quota</title>
+  </head>
+  <body>
+    <main class="widget" id="widget">
+      <header class="widget-header" data-tauri-drag-region>
+        <div class="title-group" data-tauri-drag-region>
+          <span class="status-dot" id="global-dot" aria-hidden="true"></span>
+          <span class="title" data-tauri-drag-region>AI Quota</span>
+        </div>
+        <div class="actions">
+          <button
+            id="btn-pin"
+            class="icon-btn"
+            type="button"
+            title="常に最前面を切替"
+            aria-label="常に最前面を切替"
+            aria-pressed="true"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+              <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707s.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146" />
+            </svg>
+          </button>
+          <button
+            id="btn-settings"
+            class="icon-btn"
+            type="button"
+            title="透明度設定"
+            aria-label="透明度設定"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.4" />
+              <path d="M8 1.7v1.5M8 12.8v1.5M2.9 4.9l1.3.8M11.8 10.3l1.3.8M2.9 11.1l1.3-.8M11.8 5.7l1.3-.8" />
+            </svg>
+          </button>
+          <button
+            id="btn-refresh"
+            class="icon-btn"
+            type="button"
+            title="今すぐ更新"
+            aria-label="今すぐ更新"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.68" />
+              <path d="M13.5 2.5v2.75h-2.75" />
+            </svg>
+          </button>
+          <button
+            id="btn-hide"
+            class="icon-btn"
+            type="button"
+            title="一時的に非表示（トレイ・実行ファイルから再表示）"
+            aria-label="一時的に非表示"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M3.5 8h9" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="settings-panel" id="settings-panel" hidden>
+        <label class="setting-row" for="opacity-range">
+          <span class="setting-label">不透明度</span>
+          <input
+            id="opacity-range"
+            class="opacity-range"
+            type="range"
+            min="25"
+            max="100"
+            step="1"
+            value="78"
+          />
+          <span id="opacity-value" class="setting-value">78%</span>
+        </label>
+      </section>
+
+      <section class="providers" id="providers" aria-live="polite">
+        <div class="loading">読み込み中…</div>
+      </section>
+
+      <footer class="widget-footer" data-tauri-drag-region>
+        <span id="updated-label" class="updated-label" data-tauri-drag-region>未取得</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
