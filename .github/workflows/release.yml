@@ -1,0 +1,80 @@
+# AI Quota Widget をビルドし、NSIS インストーラーと単体実行ファイルを GitHub Releases に公開する。
+# - タグ v<バージョン> の push でリリースを作成（release.ps1 がバージョン更新・タグ付け・push を行う）
+# - 手動実行（workflow_dispatch）はビルドのみ行い、成果物を Actions の Artifacts に保存（リリースは作らない）
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: バージョンの確認
+        id: version
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -ne $cargo -or $version -ne $pkg) {
+            throw "バージョンが一致しない: tauri.conf.json=$version / Cargo.toml=$cargo / package.json=$pkg"
+          }
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "タグ ($env:GITHUB_REF_NAME) が tauri.conf.json のバージョン ($version) と合わない"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: ビルド
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}\src-tauri\target
+        run: |
+          npm ci
+          npm run tauri build
+
+      - name: 成果物をまとめる
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/*-setup.exe" "out/AIQuotaWidget_${v}_x64-setup.exe"
+          Copy-Item "src-tauri/target/release/ai-quota-widget.exe" "out/AIQuotaWidget_${v}_x64.exe"
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AIQuotaWidget_${{ steps.version.outputs.version }}
+          path: out/*
+
+      - name: リリースを作る
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $notes = @"
+          - ``AIQuotaWidget_${v}_x64-setup.exe``: インストーラー（スタートメニュー登録・アンインストール対応）
+          - ``AIQuotaWidget_${v}_x64.exe``: 実行ファイル単体（インストール不要。WebView2 が必要）
+          "@
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem out/*.exe).FullName `
+            --title "AI Quota Widget v$v" --notes $notes --generate-notes

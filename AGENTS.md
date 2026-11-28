@@ -20,7 +20,9 @@ Claude Pro と Google Antigravity の利用クォータを常時表示する Win
 - 開発起動: `npm run tauri dev`
 - フロントエンド型チェック・ビルド: `npm run build`
 - Rust ユニットテスト: `npm run test:rust`
-- 単体 `.exe` リリースビルド: `npm run build:exe`（出力先: `%USERPROFILE%\.cargo-target\ai-quota-widget\release\ai-quota-widget.exe`）
+- ローカルインストーラー（NSIS）＋単体 `.exe` ビルド: `.\build.ps1`（出力先: `%USERPROFILE%\.cargo-target\ai-quota-widget\release\`）
+- 単体 `.exe` のみビルド: `npm run build:exe`
+- GitHub リリース作成: `.\release.ps1 <バージョン>`（バージョン更新・コミット・`v<バージョン>` タグ push を行い、`.github/workflows/release.yml` がインストーラーと単体 `.exe` をビルドして Releases に公開）
 
 ## 注意事項
 

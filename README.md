@@ -29,11 +29,24 @@ npm install
 # 開発モードで起動
 npm run tauri dev
 
-# 単体 .exe をビルド（インストーラーなし）
+# NSIS インストーラー ＋ 単体 .exe をローカルビルド
+.\build.ps1
+
+# 単体 .exe のみビルド（インストーラーなし）
 npm run build:exe
 ```
 
-ビルド成果物は `%USERPROFILE%\.cargo-target\ai-quota-widget\release\ai-quota-widget.exe` に出力されます。
+ビルド成果物は `%USERPROFILE%\.cargo-target\ai-quota-widget\release\`（インストーラーは `bundle\nsis\` 配下）に出力されます。
+
+### GitHub Releases での配布
+
+```powershell
+.\release.ps1 0.1.0
+```
+
+バージョン更新・コミット・`v0.1.0` タグの push を行うと、GitHub Actions（`.github/workflows/release.yml`）が自動で以下をビルドして Releases に公開します：
+- `AIQuotaWidget_<version>_x64-setup.exe`（NSIS インストーラー：スタートメニュー登録・アンインストール対応）
+- `AIQuotaWidget_<version>_x64.exe`（単体実行ファイル）
 
 ### テスト
 
