@@ -9,7 +9,7 @@ Claude Pro・Google Antigravity・Gemini（Web版）・Codex（OpenAI）の利�
 - `index.html`, `src/` — フロントエンド（素の HTML/CSS/TypeScript。フレームワーク不使用）
 - `src-tauri/src/lib.rs` — Tauri コマンド、システムトレイ、単一起動（`tauri-plugin-single-instance`）、作業領域クランプ・下端固定リサイズ・下端アンカー位置記憶、Gemini Web 取得用サブ WebView 管理
 - `src-tauri/src/models.rs`, `state.rs` — 共通データモデルと設定ファイル（`%APPDATA%\ai-quota-widget\settings.json`）の読み書き
-- `src-tauri/src/providers/claude.rs` — `%USERPROFILE%\.claude\.credentials.json` の OAuth トークンで `https://api.anthropic.com/api/oauth/usage` から 5時間枠・週間枠を取得
+- `src-tauri/src/providers/claude.rs` — `%USERPROFILE%\.claude\.credentials.json` の OAuth トークンで `https://api.anthropic.com/api/oauth/usage` から 5時間枠・週間枠を取得（期限切れ・401 時は `https://platform.claude.com/v1/oauth/token` へ `refreshToken` で自動更新し `.credentials.json` へ書き戻す）
 - `src-tauri/src/providers/antigravity.rs` — `%USERPROFILE%\.gemini\antigravity\daemon\*.json`（またはプロセス探索フォールバック）から起動中の Antigravity Language Server を検出し、`GetUserStatus` / `RetrieveUserQuotaSummary` RPC で `Gemini` と `Claude + GPT` の 5時間枠・週間枠を取得
 - `src-tauri/src/providers/gemini_web.rs` — サブ WebView で `https://gemini.google.com/usage` を読み込み、現在の使用量・週間枠を抽出
 - `src-tauri/src/providers/codex.rs` — `%USERPROFILE%\.codex\auth.json` の ChatGPT OAuth トークンで `https://chatgpt.com/backend-api/wham/usage` から 5時間枠・週間枠を取得

@@ -62,4 +62,4 @@ npm run test:rust
 ## 注意事項
 
 - 本ツールは各サービスの非公式・内部エンドポイント（Claude OAuth usage API / Antigravity ローカル Language Server RPC）を利用しています。サービス側の仕様変更により動作しなくなる場合があります。
-- Claude の OAuth トークンが期限切れになった場合は、`claude` CLI を一度起動してトークンを更新してください。
+- Claude の OAuth トークンは期限切れ時に `refreshToken` を使って自動更新されます（リフレッシュ自体が失敗した場合のみ、`claude` CLI で再ログインしてください）。
